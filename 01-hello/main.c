@@ -60,6 +60,10 @@ int main(int argc, char * argv[]) {
 
     SDL_RenderPresent(renderer);
   }
+
+  SDL_DestroyRenderer(renderer);
+  SDL_DestroyWindow(window);
+  SDL_Quit();
   
-  exit(EXIT_SUCCESS);
+  return EXIT_SUCCESS;
 }
