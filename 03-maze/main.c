@@ -1,4 +1,7 @@
+// #include <unistd.h> // For getpid and sleep
+
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 #include <SDL3/SDL.h>
@@ -6,10 +9,10 @@
 
 // App definitions.
 
-#define MAZE_W 26
-#define MAZE_H 26
-#define MAZE_CELL_W 20
-#define MAZE_CELL_H 20
+#define MAZE_W 13
+#define MAZE_H 13
+#define MAZE_CELL_W 40
+#define MAZE_CELL_H 40
 
 enum APP_STATE {
   AS_NULL,
@@ -19,7 +22,7 @@ enum APP_STATE {
 struct app_state_functions {
   uint64_t (*init)(void * memory);
   void (*step)(void * memory);
-  void (*render)(void * memory);
+  void (*render)(void * memory, SDL_Renderer * renderer);
   void (*destroy)(void * memory);
 };
 
@@ -93,14 +96,40 @@ void vDeleteSDL(struct app_state * as) {
 uint64_t vGenMazeInit(void * memory) {
   struct memGenMaze * mg = (struct memGenMaze *) memory;
   // Divided by 2 because a cell info can fit into 4 bits (half a byte).
-  mg->size = (MAZE_W / 2) * MAZE_H;
+  mg->size = (MAZE_W * MAZE_H + 1) / 2;
   mg->maze_cells = (uint8_t *) malloc(sizeof(u_int8_t) * mg->size);
 
   for (int i = 0; i < mg->size; i++) {
-    mg->maze_cells[i] = 0;
+    mg->maze_cells[i] = 0xff;
   }
 
   return 1000000000ULL; // Update every second.
+}
+
+void vGenMazeRender(void * memory, SDL_Renderer * renderer) {
+  struct memGenMaze * gm = (struct memGenMaze *) memory;
+  for (int i = 0; i < MAZE_W * MAZE_H; i++) {
+    uint8_t cell_data;
+    if (i % 2 == 0) {
+      cell_data = gm->maze_cells[i / 2] & 0x0f;
+    } else {
+      cell_data = gm->maze_cells[i / 2] >> 4 & 0x0f;
+    }
+
+    int cell_pos_x = i % MAZE_W;
+    int cell_pos_y = i / MAZE_W;
+
+    if (cell_data != 0x00) {
+      SDL_FRect rect;
+      rect.x = cell_pos_x * MAZE_CELL_W + 1;
+      rect.y = cell_pos_y * MAZE_CELL_H + 1;
+      rect.w = MAZE_CELL_W - 2;
+      rect.h = MAZE_CELL_H - 2;
+      
+      SDL_SetRenderDrawColor(renderer, 255, 255, 255, SDL_ALPHA_OPAQUE);
+      SDL_RenderFillRect(renderer, &rect);
+    }
+  }
 }
 
 void vGenMazeDestroy(void * memory) {
@@ -122,6 +151,7 @@ void vProcessEvents(struct app_state * as, bool * running) {
 void vRender(struct app_state * as) {
   SDL_SetRenderDrawColor(as->renderer, 0, 0, 0, SDL_ALPHA_OPAQUE);
   SDL_RenderClear(as->renderer);
+  as->asState->render(&as->shared_memory, as->renderer);
   SDL_RenderPresent(as->renderer);
 }
 
@@ -142,14 +172,14 @@ int main(int argc, char * argv[]) {
   struct app_state_functions maze_generation;
   maze_generation.init    = vGenMazeInit;
   maze_generation.step    = NULL;
-  maze_generation.render  = NULL;
+  maze_generation.render  = vGenMazeRender;
   maze_generation.destroy = vGenMazeDestroy;
 
   as->as = AS_GEN_MAZE;
   as->asState = &maze_generation;
   
   vSetupSDL(as);
-  as->asState->init((void *) &as->shared_memory.mg);
+  as->asState->init((void *) &as->shared_memory);
 
   uint64_t tksLast = SDL_GetTicksNS();
   uint64_t tksLag  = 0;
@@ -167,8 +197,12 @@ int main(int argc, char * argv[]) {
     vRender(as);
   }
   
-  as->asState->destroy((void *) &as->shared_memory.mg); as->as = AS_NULL;
+  as->asState->destroy((void *) &as->shared_memory); as->as = AS_NULL;
   vDeleteSDL(as);
   free(as);
+
+  // printf("pid: %d\n", getpid()); fflush(stdout); // For `leaks <pid>`
+  // sleep(300);
+  
   return EXIT_SUCCESS;
 }
