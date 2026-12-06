@@ -1,5 +1,6 @@
 // #include <unistd.h> // For getpid and sleep
 
+#include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +30,11 @@ struct app_state_functions {
 struct memGenMaze {
   size_t size;
   uint8_t * maze_cells;
+  uint8_t * maze_cells_visited;
+  struct {
+    int x;
+    int y;
+  } maze_pos;
 };
 
 struct app_state {
@@ -91,6 +97,52 @@ void vDeleteSDL(struct app_state * as) {
   SDL_Quit();
 }
 
+// Other SDL utility rendering functions.
+
+void vRenderCircle(
+  SDL_Renderer * const renderer,
+  const float posx,
+  const float posy,
+  const float radius,
+  const int segments,
+  const SDL_FColor * const color
+) {
+  int num_vertices = segments + 1;
+  SDL_Vertex * vertices = (SDL_Vertex *) malloc(
+    sizeof(SDL_Vertex) * num_vertices
+  );
+
+  int num_indices = segments * 3;
+  int * indices = (int *) malloc(sizeof(int) * num_indices);
+
+  vertices[0].position.x = posx;
+  vertices[0].position.y = posy;
+  vertices[0].color = *color;
+
+  for (int i = 0; i < segments; i++) {
+    float theta = (2.0f * (float) M_PI * i) / segments;
+    vertices[i + 1].position.x = posx + cosf(theta) * radius;
+    vertices[i + 1].position.y = posy + sinf(theta) * radius;
+    vertices[i + 1].color = *color;
+
+    indices[i * 3 + 0] = 0;
+    indices[i * 3 + 1] = i + 1;
+    indices[i * 3 + 2] = ((i + 1) % segments) + 1;
+  }
+
+  SDL_RenderGeometry(
+    renderer,
+    NULL,
+    vertices,
+    num_vertices,
+    indices,
+    num_indices
+  );
+
+  free(indices);
+  free(vertices);
+}
+
 // Maze generation functions.
 
 uint64_t vGenMazeInit(void * memory) {
@@ -102,6 +154,11 @@ uint64_t vGenMazeInit(void * memory) {
   for (int i = 0; i < mg->size; i++) {
     mg->maze_cells[i] = 0xff;
   }
+
+  mg->maze_pos.x = rand() % MAZE_W;
+  mg->maze_pos.y = rand() % MAZE_H;
+
+  printf("Initial walker position: (%d, %d)\n", mg->maze_pos.x, mg->maze_pos.y);
 
   return 1000000000ULL; // Update every second.
 }
@@ -125,11 +182,26 @@ void vGenMazeRender(void * memory, SDL_Renderer * renderer) {
       rect.y = cell_pos_y * MAZE_CELL_H + 1;
       rect.w = MAZE_CELL_W - 2;
       rect.h = MAZE_CELL_H - 2;
-      
+
       SDL_SetRenderDrawColor(renderer, 255, 255, 255, SDL_ALPHA_OPAQUE);
       SDL_RenderFillRect(renderer, &rect);
     }
   }
+
+  // FIXME: This is a demo.
+  SDL_FColor colorCircle;
+  colorCircle.r = 0.0f;
+  colorCircle.g = 0.0f;
+  colorCircle.b = 0.7f;
+  colorCircle.a = 1.0f;
+  vRenderCircle(
+    renderer,
+    MAZE_CELL_W * MAZE_W / 2,
+    MAZE_CELL_H * MAZE_H / 2,
+    6.0f,
+    8,
+    &colorCircle
+  );
 }
 
 void vGenMazeDestroy(void * memory) {
@@ -165,6 +237,8 @@ void vProcessSteps(struct app_state * as, uint64_t * tksLag) {
 // Main driver.
 
 int main(int argc, char * argv[]) {
+  srand(time(NULL));
+
   struct app_state * as = (struct app_state *) malloc(
     sizeof(struct app_state)
   ); as->as = AS_NULL;
@@ -177,7 +251,7 @@ int main(int argc, char * argv[]) {
 
   as->as = AS_GEN_MAZE;
   as->asState = &maze_generation;
-  
+
   vSetupSDL(as);
   as->asState->init((void *) &as->shared_memory);
 
@@ -191,18 +265,18 @@ int main(int argc, char * argv[]) {
     tksElapsed = tksNow - tksLast;
     tksLast    = tksNow;
     tksLag    += tksElapsed;
-    
+
     vProcessEvents(as, &running);
     // vProcessSteps(as, &tksLag);
     vRender(as);
   }
-  
+
   as->asState->destroy((void *) &as->shared_memory); as->as = AS_NULL;
   vDeleteSDL(as);
   free(as);
 
   // printf("pid: %d\n", getpid()); fflush(stdout); // For `leaks <pid>`
   // sleep(300);
-  
+
   return EXIT_SUCCESS;
 }
