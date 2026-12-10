@@ -264,10 +264,34 @@ void vGenMazeRender(void * memory, SDL_Renderer * renderer) {
 
       SDL_SetRenderDrawColor(renderer, 255, 255, 255, SDL_ALPHA_OPAQUE);
       SDL_RenderFillRect(renderer, &rect);
+
+      // Delete appropriate borders.
+      if (cell_data & 0x01) {
+        rect.y--;
+        SDL_RenderFillRect(renderer, &rect);
+        rect.y++;
+      }
+
+      if (cell_data & 0x02) {
+        rect.x++;
+        SDL_RenderFillRect(renderer, &rect);
+        rect.x--;
+      }
+
+      if (cell_data & 0x04) {
+        rect.y++;
+        SDL_RenderFillRect(renderer, &rect);
+        rect.y--;
+      }
+
+      if (cell_data & 0x08) {
+        rect.x--;
+        SDL_RenderFillRect(renderer, &rect);
+        rect.x++;
+      }
     }
   }
 
-  // FIXME: This is a demo.
   SDL_FColor colorCircle;
   colorCircle.r = 0.0f;
   colorCircle.g = 0.0f;
