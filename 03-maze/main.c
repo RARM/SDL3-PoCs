@@ -21,8 +21,8 @@ enum APP_STATE {
 };
 
 struct app_state_functions {
-  uint64_t (*init)(void * memory);
-  void (*step)(void * memory);
+  void (*init)(void * memory);
+  void (*step)(void * memory, uint64_t * tksLag);
   void (*render)(void * memory, SDL_Renderer * renderer);
   void (*destroy)(void * memory);
 };
@@ -145,7 +145,7 @@ void vRenderCircle(
 
 // Maze generation functions.
 
-uint64_t vGenMazeInit(void * memory) {
+void vGenMazeInit(void * memory) {
   struct memGenMaze * mg = (struct memGenMaze *) memory;
   // Divided by 2 because a cell info can fit into 4 bits (half a byte).
   mg->size = (MAZE_W * MAZE_H + 1) / 2;
@@ -157,10 +157,30 @@ uint64_t vGenMazeInit(void * memory) {
 
   mg->maze_pos.x = rand() % MAZE_W;
   mg->maze_pos.y = rand() % MAZE_H;
+}
 
-  printf("Initial walker position: (%d, %d)\n", mg->maze_pos.x, mg->maze_pos.y);
+void vGenMazeStep(void * memory, uint64_t * tksLag) {
+  struct memGenMaze * mg = (struct memGenMaze *) memory;
+  while (*tksLag > 250000000ULL) {
+    int dir = rand() % 4;
 
-  return 1000000000ULL; // Update every second.
+    switch (dir) {
+      case 0: // Up
+        if (mg->maze_pos.y > 0) mg->maze_pos.y--;
+        break;
+      case 1: // Right
+        if (mg->maze_pos.x < MAZE_W - 1) mg->maze_pos.x++;
+        break;
+      case 2: // Down
+        if (mg->maze_pos.y < MAZE_H - 1) mg->maze_pos.y++;
+        break;
+      case 3: // Left
+        if (mg->maze_pos.x > 0) mg->maze_pos.x--;
+        break;
+    }
+
+    *tksLag -= 250000000ULL;
+  }
 }
 
 void vGenMazeRender(void * memory, SDL_Renderer * renderer) {
@@ -196,10 +216,10 @@ void vGenMazeRender(void * memory, SDL_Renderer * renderer) {
   colorCircle.a = 1.0f;
   vRenderCircle(
     renderer,
-    MAZE_CELL_W * MAZE_W / 2,
-    MAZE_CELL_H * MAZE_H / 2,
+    MAZE_CELL_W * gm->maze_pos.x + MAZE_CELL_W / 2,
+    MAZE_CELL_H * gm->maze_pos.y + MAZE_CELL_H / 2,
     6.0f,
-    8,
+    14,
     &colorCircle
   );
 }
@@ -227,13 +247,6 @@ void vRender(struct app_state * as) {
   SDL_RenderPresent(as->renderer);
 }
 
-void vProcessSteps(struct app_state * as, uint64_t * tksLag) {
-  while (*tksLag > as->tksNSStep) {
-
-    *tksLag -= as->tksNSStep;
-  }
-}
-
 // Main driver.
 
 int main(int argc, char * argv[]) {
@@ -245,7 +258,7 @@ int main(int argc, char * argv[]) {
 
   struct app_state_functions maze_generation;
   maze_generation.init    = vGenMazeInit;
-  maze_generation.step    = NULL;
+  maze_generation.step    = vGenMazeStep;
   maze_generation.render  = vGenMazeRender;
   maze_generation.destroy = vGenMazeDestroy;
 
@@ -267,7 +280,7 @@ int main(int argc, char * argv[]) {
     tksLag    += tksElapsed;
 
     vProcessEvents(as, &running);
-    // vProcessSteps(as, &tksLag);
+    as->asState->step((void *) &as->shared_memory, &tksLag);
     vRender(as);
   }
 
