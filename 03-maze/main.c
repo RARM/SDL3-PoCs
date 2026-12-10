@@ -30,7 +30,6 @@ struct app_state_functions {
 struct memGenMaze {
   size_t size;
   uint8_t * maze_cells;
-  uint8_t * maze_cells_visited;
   struct {
     int x;
     int y;
@@ -152,34 +151,94 @@ void vGenMazeInit(void * memory) {
   mg->maze_cells = (uint8_t *) malloc(sizeof(u_int8_t) * mg->size);
 
   for (int i = 0; i < mg->size; i++) {
-    mg->maze_cells[i] = 0xff;
+    mg->maze_cells[i] = 0x00;
+    // 0x00 means no visited
+    // 0x01 means link to cell above
+    // 0x02 means link to cell to the right
+    // 0x04 means link to cell under
+    // 0x08 means link to cell to the left
+    // OR to create multiple links
   }
 
   mg->maze_pos.x = rand() % MAZE_W;
   mg->maze_pos.y = rand() % MAZE_H;
 }
 
-void vGenMazeStep(void * memory, uint64_t * tksLag) {
-  struct memGenMaze * mg = (struct memGenMaze *) memory;
-  while (*tksLag > 250000000ULL) {
-    int dir = rand() % 4;
+int vGenMazeUtilMove(struct memGenMaze * gm) {
+  int dir = rand() % 4;
 
+  switch (dir) {
+    case 0: // Up
+      if (gm->maze_pos.y > 0) gm->maze_pos.y--;
+      break;
+    case 1: // Right
+      if (gm->maze_pos.x < MAZE_W - 1) gm->maze_pos.x++;
+      break;
+    case 2: // Down
+      if (gm->maze_pos.y < MAZE_H - 1) gm->maze_pos.y++;
+      break;
+    case 3: // Left
+      if (gm->maze_pos.x > 0) gm->maze_pos.x--;
+      break;
+  }
+
+  return dir;
+}
+
+void vGenMazeUtilUpdateVisited(
+  struct memGenMaze * gm,
+  int posPrevX,
+  int posPrevY,
+  int dir
+) {
+  if (posPrevX == gm->maze_pos.x && posPrevY == gm->maze_pos.y) return;
+
+  int indPrevCell  = MAZE_W * posPrevY + posPrevX;
+  int indCurCell  = MAZE_W * gm->maze_pos.y + gm->maze_pos.x;
+  
+  uint8_t prevCell = gm->maze_cells[indPrevCell / 2];
+  prevCell = indPrevCell % 2 == 0 ? prevCell & 0x0f : prevCell >> 4 & 0x0f;
+
+  uint8_t curCell = gm->maze_cells[indCurCell / 2];
+  curCell = indCurCell % 2 == 0 ? curCell & 0x0f : curCell >> 4 & 0x0f;
+
+  if (curCell == 0x00) {
     switch (dir) {
-      case 0: // Up
-        if (mg->maze_pos.y > 0) mg->maze_pos.y--;
+      case 0: // moved up
+        curCell  |= 0x04;
+        prevCell |= 0x01;
         break;
-      case 1: // Right
-        if (mg->maze_pos.x < MAZE_W - 1) mg->maze_pos.x++;
+      case 1: // moved right
+        curCell  |= 0x08;
+        prevCell |= 0x02;
         break;
-      case 2: // Down
-        if (mg->maze_pos.y < MAZE_H - 1) mg->maze_pos.y++;
+      case 2: // moved down
+        curCell  |= 0x01;
+        prevCell |= 0x04;
         break;
-      case 3: // Left
-        if (mg->maze_pos.x > 0) mg->maze_pos.x--;
+      case 3: // moved left
+        curCell  |= 0x02;
+        prevCell |= 0x08;
         break;
     }
 
-    *tksLag -= 250000000ULL;
+    if (indPrevCell % 2 != 0) prevCell <<= 4;
+    if (indCurCell  % 2 != 0) curCell  <<= 4;
+
+    gm->maze_cells[indPrevCell / 2] |= prevCell;
+    gm->maze_cells[indCurCell  / 2] |= curCell;
+  }
+}
+
+void vGenMazeStep(void * memory, uint64_t * tksLag) {
+  struct memGenMaze * gm = (struct memGenMaze *) memory;
+  while (*tksLag > 100000000ULL) {
+    int posPrevX = gm->maze_pos.x;
+    int posPrevY = gm->maze_pos.y;
+    int dir = vGenMazeUtilMove(gm);
+    vGenMazeUtilUpdateVisited(gm, posPrevX, posPrevY, dir);
+
+    *tksLag -= 100000000ULL;
   }
 }
 
